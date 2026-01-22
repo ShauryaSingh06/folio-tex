@@ -1,0 +1,16 @@
+# Use a slim Debian base
+FROM debian:bullseye-slim
+
+# Prevent interactive prompts
+ENV DEBIAN_FRONTEND=noninteractive
+
+# 🚀 INSTALL EVERYTHING (The "Nuclear" Option)
+# texlive-full: Includes every package, font, and language pack.
+# python3-pygments: Required for the 'minted' package (code highlighting).
+RUN apt-get update && apt-get install -y \
+    texlive-full \
+    python3-pygments \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /workspace
+CMD ["/bin/bash"]

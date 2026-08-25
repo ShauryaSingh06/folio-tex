@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { api } from "@/lib/api";
 import { toast } from "sonner";
 import Header from "@/components/Header";
 import Sidebar from "@/components/Sidebar";
@@ -14,8 +14,8 @@ import { formatDistanceToNow } from "date-fns";
 interface Project {
   id: string;
   name: string;
-  created_at: string;
-  updated_at: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 const Index = () => {
@@ -35,17 +35,12 @@ const Index = () => {
   }, [user, authLoading]);
 
   const fetchProjects = async () => {
-    const { data, error } = await supabase
-      .from("projects")
-      .select("*")
-      .order("updated_at", { ascending: false });
-
-    if (error) {
+    try {
+      const { data } = await api.get('/projects');
+      setProjects(data || []);
+    } catch (error) {
       toast.error("Failed to load projects");
-      return;
     }
-
-    setProjects(data || []);
   };
 
   const handleCreateProject = async () => {
@@ -53,43 +48,34 @@ const Index = () => {
 
     setIsCreating(true);
 
-    const { data: project, error } = await supabase
-      .from("projects")
-      .insert({
+    try {
+      const { data: project } = await api.post('/projects', {
         name: newProjectName,
-        user_id: user.id,
-      })
-      .select()
-      .single();
+      });
 
-    if (error) {
+      if (project) {
+        toast.success("Project created!");
+        navigate(`/editor/${project.id}`);
+      }
+    } catch (error) {
       toast.error("Failed to create project");
+    } finally {
       setIsCreating(false);
-      return;
+      setIsNewProjectDialogOpen(false);
+      setNewProjectName("");
     }
-
-    if (project) {
-      toast.success("Project created!");
-      navigate(`/editor/${project.id}`);
-    }
-
-    setIsCreating(false);
-    setIsNewProjectDialogOpen(false);
-    setNewProjectName("");
   };
 
   const handleDeleteProject = async (projectId: string, e: React.MouseEvent) => {
     e.stopPropagation();
 
-    const { error } = await supabase.from("projects").delete().eq("id", projectId);
-
-    if (error) {
+    try {
+      await api.delete(`/projects/${projectId}`);
+      setProjects(projects.filter((p) => p.id !== projectId));
+      toast.success("Project deleted");
+    } catch (error) {
       toast.error("Failed to delete project");
-      return;
     }
-
-    setProjects(projects.filter((p) => p.id !== projectId));
-    toast.success("Project deleted");
   };
 
   const filteredProjects = projects.filter((project) =>
@@ -186,9 +172,8 @@ const Index = () => {
                     <tr
                       key={project.id}
                       onClick={() => navigate(`/editor/${project.id}`)}
-                      className={`group cursor-pointer transition-colors hover:bg-muted/30 ${
-                        index !== filteredProjects.length - 1 ? "border-b border-border/40" : ""
-                      }`}
+                      className={`group cursor-pointer transition-colors hover:bg-muted/30 ${index !== filteredProjects.length - 1 ? "border-b border-border/40" : ""
+                        }`}
                     >
                       <td className="p-4">
                         <div className="flex items-center gap-3">
@@ -198,7 +183,7 @@ const Index = () => {
                       </td>
                       <td className="p-4">
                         <span className="text-sm text-muted-foreground">
-                          {formatDistanceToNow(new Date(project.updated_at), { addSuffix: true })}
+                          {formatDistanceToNow(new Date(project.updatedAt), { addSuffix: true })}
                         </span>
                       </td>
                       <td className="p-4">

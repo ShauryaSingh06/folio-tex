@@ -5,7 +5,7 @@ import { useState } from "react";
 interface ProjectFile {
   id: string;
   name: string;
-  file_type: string;
+  fileType: string;
 }
 
 interface FileTreeProps {
@@ -56,15 +56,14 @@ const FileTree = ({ files, activeFileId, onFileSelect, onCreateFile, onDeleteFil
             {files.map((file) => (
               <div
                 key={file.id}
-                className={`group flex items-center justify-between px-3 py-1.5 cursor-pointer transition-colors ${
-                  activeFileId === file.id
+                className={`group flex items-center justify-between px-3 py-1.5 cursor-pointer transition-colors ${activeFileId === file.id
                     ? "bg-primary/10 text-primary"
                     : "hover:bg-muted/40"
-                }`}
+                  }`}
                 onClick={() => onFileSelect(file.id)}
               >
                 <div className="flex items-center gap-2">
-                  {getFileIcon(file.file_type)}
+                  {getFileIcon(file.fileType)}
                   <span className="text-sm">{file.name}</span>
                 </div>
                 <button

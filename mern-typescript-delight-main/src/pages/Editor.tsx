@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { api } from "@/lib/api";
 import { toast } from "sonner";
 import EditorHeader from "@/components/editor/EditorHeader";
 import FileTree from "@/components/editor/FileTree";
 import LatexEditor from "@/components/editor/LatexEditor";
-import PdfPreview from "@/components/editor/PdfPreview";
+import HtmlPreview from "@/components/editor/HtmlPreview";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +15,7 @@ interface ProjectFile {
   id: string;
   name: string;
   content: string;
-  file_type: string;
+  fileType: string;
 }
 
 interface Project {
@@ -72,11 +72,10 @@ const Editor = () => {
   const [files, setFiles] = useState<ProjectFile[]>([]);
   const [activeFileId, setActiveFileId] = useState<string | null>(null);
   const [editorContent, setEditorContent] = useState("");
-  
+
   // --- UPDATED STATES FOR COMPILATION ---
-  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [previewContent, setPreviewContent] = useState<string | null>(null);
   const [errors, setErrors] = useState<any[]>([]);
-  const [compileTime, setCompileTime] = useState<number | null>(null);
   // --------------------------------------
 
   const [isCompiling, setIsCompiling] = useState(false);
@@ -96,71 +95,50 @@ const Editor = () => {
   useEffect(() => {
     if (!projectId || !user) return;
 
-    const fetchProject = async () => {
-      const { data: projectData, error: projectError } = await supabase
-        .from("projects")
-        .select("*")
-        .eq("id", projectId)
-        .maybeSingle();
+    const fetchProjectData = async () => {
+      try {
+        const { data: projectData } = await api.get(`/projects/${projectId}`);
+        setProject(projectData);
 
-      if (projectError || !projectData) {
-        toast.error("Project not found");
-        navigate("/");
-        return;
-      }
+        const { data: filesData } = await api.get(`/files/${projectId}`);
 
-      setProject(projectData);
-
-      const { data: filesData, error: filesError } = await supabase
-        .from("project_files")
-        .select("*")
-        .eq("project_id", projectId)
-        .order("created_at", { ascending: true });
-
-      if (filesError) {
-        toast.error("Failed to load files");
-        return;
-      }
-
-      if (filesData && filesData.length > 0) {
-        setFiles(filesData);
-        setActiveFileId(filesData[0].id);
-        setEditorContent(filesData[0].content);
-      } else {
-        // Create default main.tex file
-        const { data: newFile, error: createError } = await supabase
-          .from("project_files")
-          .insert({
-            project_id: projectId,
+        if (filesData && filesData.length > 0) {
+          setFiles(filesData);
+          setActiveFileId(filesData[0].id);
+          setEditorContent(filesData[0].content);
+        } else {
+          // Create default main.tex file
+          const { data: newFile } = await api.post('/files', {
+            projectId,
             name: "main.tex",
             content: DEFAULT_LATEX,
-            file_type: "tex",
-          })
-          .select()
-          .single();
+            fileType: "tex"
+          });
 
-        if (!createError && newFile) {
-          setFiles([newFile]);
-          setActiveFileId(newFile.id);
-          setEditorContent(newFile.content);
+          if (newFile) {
+            setFiles([newFile]);
+            setActiveFileId(newFile.id);
+            setEditorContent(newFile.content);
+          }
         }
+      } catch (error) {
+        console.error("Failed to load project:", error);
+        toast.error("Project not found or failed to load");
+        navigate("/");
       }
     };
 
-    fetchProject();
+    fetchProjectData();
   }, [projectId, user, navigate]);
 
   // Auto-save content
   const saveContent = useCallback(async () => {
     if (!activeFileId || isSaving) return;
-    
-    setIsSaving(true);
-    const { error } = await supabase
-      .from("project_files")
-      .update({ content: editorContent })
-      .eq("id", activeFileId);
 
-    if (error) {
+    setIsSaving(true);
+    try {
+      await api.put(`/files/${activeFileId}`, { content: editorContent });
+    } catch (error) {
       console.error("Failed to save:", error);
     }
     setIsSaving(false);
@@ -171,7 +149,7 @@ const Editor = () => {
       if (activeFileId && editorContent) {
         saveContent();
       }
-    }, 1000);
+    }, 2000); // Increased debounce to 2s to reduce calls
 
     return () => clearTimeout(timer);
   }, [editorContent, activeFileId, saveContent]);
@@ -194,27 +172,22 @@ const Editor = () => {
 
     const fileName = newFileName.endsWith(".tex") ? newFileName : `${newFileName}.tex`;
 
-    const { data: newFile, error } = await supabase
-      .from("project_files")
-      .insert({
-        project_id: projectId,
+    try {
+      const { data: newFile } = await api.post('/files', {
+        projectId,
         name: fileName,
         content: "",
-        file_type: "tex",
-      })
-      .select()
-      .single();
+        fileType: "tex",
+      });
 
-    if (error) {
+      if (newFile) {
+        setFiles([...files, newFile]);
+        setActiveFileId(newFile.id);
+        setEditorContent("");
+        toast.success("File created");
+      }
+    } catch (error) {
       toast.error("Failed to create file");
-      return;
-    }
-
-    if (newFile) {
-      setFiles([...files, newFile]);
-      setActiveFileId(newFile.id);
-      setEditorContent("");
-      toast.success("File created");
     }
 
     setNewFileName("");
@@ -227,25 +200,19 @@ const Editor = () => {
       return;
     }
 
-    const { error } = await supabase
-      .from("project_files")
-      .delete()
-      .eq("id", fileId);
+    try {
+      await api.delete(`/files/${fileId}`);
+      const newFiles = files.filter((f) => f.id !== fileId);
+      setFiles(newFiles);
 
-    if (error) {
+      if (activeFileId === fileId) {
+        setActiveFileId(newFiles[0]?.id || null);
+        setEditorContent(newFiles[0]?.content || "");
+      }
+      toast.success("File deleted");
+    } catch (error) {
       toast.error("Failed to delete file");
-      return;
     }
-
-    const newFiles = files.filter((f) => f.id !== fileId);
-    setFiles(newFiles);
-
-    if (activeFileId === fileId) {
-      setActiveFileId(newFiles[0]?.id || null);
-      setEditorContent(newFiles[0]?.content || "");
-    }
-
-    toast.success("File deleted");
   };
 
   // --- UPDATED COMPILATION LOGIC ---
@@ -257,40 +224,20 @@ const Editor = () => {
 
     setIsCompiling(true);
     setErrors([]);
-    const start = Date.now();
 
     try {
-      // 1. Call your existing Backend (transferred from source)
-      const res = await fetch('http://localhost:3000/compile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: editorContent })
-      });
+      const { data } = await api.post('/compile', { latexContent: editorContent });
 
-      const data = await res.json();
-      const duration = Date.now() - start;
-      setCompileTime(data.compile_time_ms || duration);
-
-      if (data.status === 'finished' && data.pdf) {
-        // 2. Decode Base64 PDF to Blob URL
-        const binary = atob(data.pdf);
-        const array = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) array[i] = binary.charCodeAt(i);
-        const blob = new Blob([array], { type: 'application/pdf' });
-
-        const url = URL.createObjectURL(blob);
-        setPdfUrl(url);
-        // toast.success(`Document compiled (${duration}ms)`); -------------> compiled pop up
+      if (data.html) {
+        setPreviewContent(data.html);
       } else {
-        // 3. Handle Errors
-        setErrors(data.errors || []);
-        toast.error("Compilation failed. Check errors.");
+        toast.error("Compilation failed.");
       }
 
     } catch (e: any) {
       console.error("Compilation error:", e);
-      setErrors([{ message: 'Failed to connect to Compiler Service' }]);
-      toast.error("Failed to connect to compiler service");
+      setErrors([{ message: 'Failed to compile or connect to service' }]);
+      toast.error("Failed to compile");
     } finally {
       setIsCompiling(false);
     }
@@ -313,16 +260,15 @@ const Editor = () => {
         isCompiling={isCompiling}
         onCompile={handleCompile}
         onMenuToggle={() => setIsSidebarOpen(!isSidebarOpen)}
-        pdfUrl={pdfUrl}
+        downloadUrl={null} // Removed pdfUrl support for now
       />
 
       {/* Main Layout Area */}
       <div className="flex flex-1 overflow-hidden">
         {/* Sidebar */}
         <aside
-          className={`${
-            isSidebarOpen ? "w-56" : "w-0"
-          } border-r border-border/60 bg-sidebar transition-all duration-200 overflow-hidden flex-shrink-0 flex flex-col`}
+          className={`${isSidebarOpen ? "w-56" : "w-0"
+            } border-r border-border/60 bg-sidebar transition-all duration-200 overflow-hidden flex-shrink-0 flex flex-col`}
         >
           <FileTree
             files={files}
@@ -337,34 +283,34 @@ const Editor = () => {
         <div className="flex-1 flex overflow-hidden">
           {/* Left: Code Editor */}
           <div className="flex-1 border-r border-border/60 relative flex flex-col min-w-0">
-            <LatexEditor 
-              value={editorContent} 
-              onChange={setEditorContent} 
+            <LatexEditor
+              value={editorContent}
+              onChange={setEditorContent}
               errors={errors}
             />
-            
+
             {/* Error Overlay */}
             {errors.length > 0 && (
-               <div className="absolute bottom-4 left-4 right-4 max-h-32 overflow-y-auto rounded-lg border border-red-500/20 bg-background/95 backdrop-blur shadow-xl p-3 z-10 custom-scrollbar">
-                 <div className="text-xs font-bold text-red-500 mb-2 sticky top-0 bg-background/95 pb-1">
-                   {errors.length} Compilation Errors
-                 </div>
-                 <div className="space-y-1">
-                   {errors.map((err, i) => (
-                     <div key={i} className="text-xs font-mono text-red-400">
-                       <span className="font-bold">L{err.line || '?'}:</span> {err.message}
-                     </div>
-                   ))}
-                 </div>
-               </div>
+              <div className="absolute bottom-4 left-4 right-4 max-h-32 overflow-y-auto rounded-lg border border-red-500/20 bg-background/95 backdrop-blur shadow-xl p-3 z-10 custom-scrollbar">
+                <div className="text-xs font-bold text-red-500 mb-2 sticky top-0 bg-background/95 pb-1">
+                  {errors.length} Compilation Errors
+                </div>
+                <div className="space-y-1">
+                  {errors.map((err, i) => (
+                    <div key={i} className="text-xs font-mono text-red-400">
+                      <span className="font-bold">L{err.line || '?'}:</span> {err.message}
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
 
-          {/* Right: PDF Preview */}
+          {/* Right: PDF Preview (Now HTML Preview) */}
           <div className="flex-1 flex flex-col min-w-0">
-            <PdfPreview 
-              pdfUrl={pdfUrl} 
-              isCompiling={isCompiling} 
+            <HtmlPreview
+              content={previewContent}
+              isCompiling={isCompiling}
             />
           </div>
         </div>

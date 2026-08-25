@@ -8,20 +8,20 @@ interface EditorHeaderProps {
   isCompiling: boolean;
   onCompile: () => void;
   onMenuToggle: () => void;
-  pdfUrl: string | null; // <--- ADDED: Access to the PDF blob
+  downloadUrl: string | null; // Changed from pdfUrl
 }
 
-const EditorHeader = ({ 
-  projectName, 
-  isCompiling, 
-  onCompile, 
+const EditorHeader = ({
+  projectName,
+  isCompiling,
+  onCompile,
   onMenuToggle,
-  pdfUrl 
+  downloadUrl
 }: EditorHeaderProps) => {
   const { signOut, user } = useAuth();
 
   const handleDownload = () => {
-    if (!pdfUrl) {
+    if (!downloadUrl) {
       toast.error("Please compile the document first.");
       return;
     }
@@ -29,16 +29,16 @@ const EditorHeader = ({
     try {
       // Create a temporary link element to trigger the download
       const link = document.createElement('a');
-      link.href = pdfUrl;
-      
+      link.href = downloadUrl;
+
       // Create a safe filename from project name
       const safeName = projectName.trim().replace(/[^a-z0-9]/gi, '_').toLowerCase() || 'document';
       link.download = `${safeName}.pdf`;
-      
+
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      
+
       toast.success("Download started");
     } catch (error) {
       console.error("Download failed:", error);
@@ -70,18 +70,18 @@ const EditorHeader = ({
           <Play className="h-4 w-4" />
           {isCompiling ? "Compiling..." : "Recompile"}
         </Button>
-        
-        <Button 
-          variant="outline" 
-          size="icon" 
+
+        <Button
+          variant="outline"
+          size="icon"
           className="h-9 w-9 rounded-lg border-border/60"
           onClick={handleDownload}
-          disabled={!pdfUrl || isCompiling} // Disable if no PDF exists
+          disabled={!downloadUrl || isCompiling} // Disable if no download URL exists
           title="Download PDF"
         >
           <Download className="h-4 w-4" />
         </Button>
-        
+
         <Button variant="outline" size="icon" className="h-9 w-9 rounded-lg border-border/60">
           <Share2 className="h-4 w-4" />
         </Button>
@@ -89,9 +89,9 @@ const EditorHeader = ({
         {user && (
           <div className="flex items-center gap-2 ml-2 pl-2 border-l border-border/60">
             <span className="text-xs text-muted-foreground hidden md:inline">{user.email}</span>
-            <Button 
-              variant="ghost" 
-              size="icon" 
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={signOut}
               className="h-9 w-9 rounded-lg hover:bg-destructive/10 hover:text-destructive"
             >
